@@ -274,8 +274,34 @@ print('\\\\n'.join(names[:10]))
                                "<${consoleUrl}|Console Output>"
                     }
 
-                    def payload = groovy.json.JsonOutput.toJson([text: text])
-                    sh "curl -s -X POST -H 'Content-type: application/json' --data '${payload}' '${env.SLACK_WEBHOOK}'"
+                    // Payload goes through a file: inlining it in '…' broke the curl
+                    // whenever a test name contained an apostrophe ("company's jobs").
+                    writeFile file: 'slack-payload.json', text: groovy.json.JsonOutput.toJson([text: text])
+                    sh "curl -s -X POST -H 'Content-type: application/json' --data @slack-payload.json '${env.SLACK_WEBHOOK}'"
+
+                    // ── Heads-up to #dtw-internal: Playwright failures only ─────
+                    // The daily report above stays in #lead-gen-website-test-alerts.
+                    // Lighthouse-only failures and "did not run" infra failures do
+                    // not trigger this. Tests marked test.fail() (known site bugs)
+                    // count as passing, so they don't trigger it either.
+                    if (pwFailedInt > 0) {
+                        def reportUrl = "${env.BUILD_URL}artifact/playwright-report/index.html"
+                        def headsUp = ":rotating_light: *Heads up: Lead Gen website tests failing* — " +
+                                      "${pwFailedInt} of ${pwTotalInt} failed (Build #${env.BUILD_NUMBER}, ${branch})\n" +
+                                      "${failedNames}\n" +
+                                      "<${reportUrl}|Playwright report>  |  <${consoleUrl}|Console>  |  " +
+                                      "Full details in #lead-gen-website-test-alerts"
+                        try {
+                            // Bound here rather than in `environment {}` so a missing
+                            // credential only skips this alert instead of failing the build.
+                            withCredentials([string(credentialsId: 'SLACK_DTW_WEBHOOK_URL', variable: 'DTW_WEBHOOK')]) {
+                                writeFile file: 'slack-dtw-payload.json', text: groovy.json.JsonOutput.toJson([text: headsUp])
+                                sh 'curl -s -X POST -H "Content-type: application/json" --data @slack-dtw-payload.json "$DTW_WEBHOOK"'
+                            }
+                        } catch (e) {
+                            echo "#dtw-internal heads-up failed: ${e.message}"
+                        }
+                    }
                 } catch (e) {
                     echo "Slack notification failed: ${e.message}"
                 }

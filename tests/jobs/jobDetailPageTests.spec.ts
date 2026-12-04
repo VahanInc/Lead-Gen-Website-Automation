@@ -72,9 +72,14 @@ test.describe('Job detail page', () => {
     await expect(page).toHaveURL(new RegExp(`${href}$`));
   });
 
-  test('unknown job slug returns the 404 page', async ({ page }) => {
-    const res = await page.goto('/jobs/this-job-does-not-exist-qa/');
-    expect(res?.status()).toBe(404);
-    await expect(page.getByRole('heading', { level: 1 })).toBeVisible();
+  test('unknown or expired job slug redirects to the jobs listing', async ({ page, request }) => {
+    // Changed Dec 2026: dead job URLs 301 to /jobs/ instead of rendering the 404 page.
+    const res = await request.get('/jobs/this-job-does-not-exist-qa/', { maxRedirects: 0 });
+    expect(res.status()).toBe(301);
+    expect(res.headers()['location']).toMatch(/\/jobs\/$/);
+
+    await page.goto('/jobs/this-job-does-not-exist-qa/');
+    await expect(page).toHaveURL(/\/jobs\/$/);
+    await expect(page.getByRole('heading', { level: 1 })).toHaveText(/Find your perfect delivery job/i);
   });
 });

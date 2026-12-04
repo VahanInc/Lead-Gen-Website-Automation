@@ -171,7 +171,7 @@ test.describe('Video detail page', () => {
   test('shows title, view count, category tags and description', async ({ page }) => {
     const detail = new VideoDetailPage(page);
     await detail.verifyAllWithHighlight({
-      playButton: detail.playButton,
+      youtubePlayer: detail.youtubeIframe,
       videoTitle: detail.videoTitle,
       viewCount: detail.viewCount,
       description: detail.descriptionRegion,
@@ -183,10 +183,12 @@ test.describe('Video detail page', () => {
     await expect(detail.viewCount).toHaveText(/[\d.]+[kKmM]? views/);
   });
 
-  test('clicking play mounts the YouTube player', async ({ page }) => {
+  test('YouTube player is embedded on load for this video', async ({ page }) => {
     const detail = new VideoDetailPage(page);
-    await detail.playButton.click();
     await expect(detail.youtubeIframe).toBeVisible({ timeout: 10_000 });
+    const title = ((await detail.videoTitle.textContent()) ?? '').trim();
+    await expect(detail.youtubeIframe).toHaveAttribute('title', title);
+    await expect(detail.youtubeIframe).toHaveAttribute('src', /youtube\.com\/embed\/[\w-]{6,}/);
   });
 
   test('Apply on WhatsApp button navigates to WhatsApp', async ({ page }) => {

@@ -48,7 +48,12 @@ pipeline {
     stages {
         stage('Checkout') {
             steps {
-                checkout scm
+                script {
+                    // GIT_BRANCH isn't set for this job, so Slack showed the "main"
+                    // fallback even when another branch ran. Take it from checkout.
+                    def scmVars = checkout scm
+                    env.GIT_BRANCH = (scmVars?.GIT_BRANCH ?: env.GIT_BRANCH ?: 'unknown').replaceFirst(/^origin\//, '')
+                }
                 // Prevent stale results from a prior run being mistaken for this
                 // build's result when a later stage fails or is skipped. No Docker
                 // on this agent, so these are plain host files now (no more root
@@ -153,7 +158,7 @@ pipeline {
             script {
                 try {
                     def duration    = currentBuild.durationString.replace(' and counting', '')
-                    def branch      = env.GIT_BRANCH ?: 'main'
+                    def branch      = env.GIT_BRANCH ?: 'unknown'
                     // Overall pipeline result — independent of what junit.xml says.
                     // The CodeBuild run itself can fail to even start (bad AWS creds,
                     // missing project, S3 upload failure) before Playwright ever runs;
@@ -165,16 +170,30 @@ pipeline {
                     def lhMobUrl  = "${env.BUILD_URL}artifact/lighthouse-report-mobile/summary.png"
 
                     // ── Playwright result ──────────────────────────────────────
-                    def pwFailed = sh(
-                        script: "grep -oP 'failures=\"\\K[0-9]+' test-results/junit.xml 2>/dev/null | head -1 || echo '0'",
-                        returnStdout: true
-                    ).trim()
-                    def pwTotal = sh(
-                        script: "grep -oP 'tests=\"\\K[0-9]+' test-results/junit.xml 2>/dev/null | head -1 || echo '0'",
-                        returnStdout: true
-                    ).trim()
-                    def pwFailedInt = pwFailed.isInteger() ? pwFailed.toInteger() : 0
-                    def pwTotalInt  = pwTotal.isInteger()  ? pwTotal.toInteger()  : 0
+                    // failed-tests.txt is written on CodeBuild by scripts/summarize-failures.js:
+                    // line 1 "<failed> <total>", then "- spec > test: reason" lines.
+                    // It counts <error> (timeouts) as well as <failure>; grepping only
+                    // failures="" missed timeouts and named nothing when python3 was absent.
+                    def summaryRaw = sh(script: "cat test-results/failed-tests.txt 2>/dev/null || true", returnStdout: true).trim()
+                    def pwFailedInt = 0
+                    def pwTotalInt  = 0
+                    def failedNames = ''
+                    if (summaryRaw) {
+                        def summaryLines = summaryRaw.readLines()
+                        def counts = summaryLines[0].trim().split(/\s+/)
+                        pwFailedInt = counts[0].isInteger() ? counts[0].toInteger() : 0
+                        pwTotalInt  = counts.size() > 1 && counts[1].isInteger() ? counts[1].toInteger() : 0
+                        failedNames = summaryLines.size() > 1 ? summaryLines[1..-1].join('\n') : ''
+                    } else {
+                        // Fallback if the summary is missing: top-level counts from junit.xml.
+                        def grepInt = { attr ->
+                            def v = sh(script: "grep -oP '${attr}=\"\\K[0-9]+' test-results/junit.xml 2>/dev/null | head -1 || echo 0", returnStdout: true).trim()
+                            v.isInteger() ? v.toInteger() : 0
+                        }
+                        pwFailedInt = grepInt('failures') + grepInt('errors')
+                        pwTotalInt  = grepInt('tests')
+                        if (pwFailedInt > 0) failedNames = '_Failure summary missing — see the Playwright report_'
+                    }
 
                     // ── Lighthouse result (desktop + mobile) ──────────────────
                     // 'MISSING' (not 'SKIPPED') when the report file isn't there — Jenkins'
@@ -212,20 +231,6 @@ pipeline {
                     if (lhMissing) lhBlock += "\n*⚠️ Lighthouse:* Scheduled to run (RUN_LIGHTHOUSE=true) but produced no report — check the CodeBuild build logs."
                     if (lhDeskFailed && lhDeskIssues) lhBlock += "\n*🖥 Desktop Issues:*\n${lhDeskIssues}"
                     if (lhMobFailed  && lhMobIssues)  lhBlock += "\n*📱 Mobile Issues:*\n${lhMobIssues}"
-
-                    // ── Failed test names (only fetched when needed) ───────────
-                    def failedNames = ''
-                    if (pwFailedInt > 0) {
-                        failedNames = sh(
-                            script: """python3 -c "
-import xml.etree.ElementTree as ET
-tree = ET.parse('test-results/junit.xml')
-names = ['• ' + tc.get('name','') for tc in tree.iter('testcase') if tc.find('failure') is not None]
-print('\\\\n'.join(names[:10]))
-" 2>/dev/null || echo '_Could not parse test names_'""",
-                            returnStdout: true
-                        ).trim()
-                    }
 
                     // ── Compose message based on which component(s) failed ─────
                     def text
@@ -274,8 +279,34 @@ print('\\\\n'.join(names[:10]))
                                "<${consoleUrl}|Console Output>"
                     }
 
-                    def payload = groovy.json.JsonOutput.toJson([text: text])
-                    sh "curl -s -X POST -H 'Content-type: application/json' --data '${payload}' '${env.SLACK_WEBHOOK}'"
+                    // Payload goes through a file: inlining it in '…' broke the curl
+                    // whenever a test name contained an apostrophe ("company's jobs").
+                    writeFile file: 'slack-payload.json', text: groovy.json.JsonOutput.toJson([text: text])
+                    sh "curl -s -X POST -H 'Content-type: application/json' --data @slack-payload.json '${env.SLACK_WEBHOOK}'"
+
+                    // ── Heads-up to #dtw-internal: Playwright failures only ─────
+                    // The daily report above stays in #lead-gen-website-test-alerts.
+                    // Lighthouse-only failures and "did not run" infra failures do
+                    // not trigger this. Tests marked test.fail() (known site bugs)
+                    // count as passing, so they don't trigger it either.
+                    if (pwFailedInt > 0) {
+                        def reportUrl = "${env.BUILD_URL}artifact/playwright-report/index.html"
+                        def headsUp = ":rotating_light: *Heads up: Lead Gen website tests failing* — " +
+                                      "${pwFailedInt} of ${pwTotalInt} failed (Build #${env.BUILD_NUMBER}, ${branch})\n" +
+                                      "${failedNames}\n" +
+                                      "<${reportUrl}|Playwright report>  |  <${consoleUrl}|Console>  |  " +
+                                      "Full details in #lead-gen-website-test-alerts"
+                        try {
+                            // Bound here rather than in `environment {}` so a missing
+                            // credential only skips this alert instead of failing the build.
+                            withCredentials([string(credentialsId: 'SLACK_DTW_WEBHOOK_URL', variable: 'DTW_WEBHOOK')]) {
+                                writeFile file: 'slack-dtw-payload.json', text: groovy.json.JsonOutput.toJson([text: headsUp])
+                                sh 'curl -s -X POST -H "Content-type: application/json" --data @slack-dtw-payload.json "$DTW_WEBHOOK"'
+                            }
+                        } catch (e) {
+                            echo "#dtw-internal heads-up failed: ${e.message}"
+                        }
+                    }
                 } catch (e) {
                     echo "Slack notification failed: ${e.message}"
                 }

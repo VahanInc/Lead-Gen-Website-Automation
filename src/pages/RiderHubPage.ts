@@ -111,7 +111,6 @@ export class RiderHubPage extends BasePage {
 /** /rider-adda/<slug>/ */
 export class VideoDetailPage extends BasePage {
   readonly main: Locator;
-  readonly playButton: Locator;
   readonly youtubeIframe: Locator;
   readonly categoryTags: Locator;
   readonly videoTitle: Locator;
@@ -128,8 +127,8 @@ export class VideoDetailPage extends BasePage {
   constructor(page: Page) {
     super(page);
     this.main = page.getByRole('main');
-    this.playButton = this.main.getByRole('button', { name: /^Play video:/ });
-    this.youtubeIframe = page.locator('iframe[src*="youtube"]');
+    // Since Dec 2026 the YouTube embed is in the server HTML (no click-to-load Play button).
+    this.youtubeIframe = this.main.locator('iframe[src*="youtube.com/embed/"]');
     this.categoryTags = this.main.getByRole('list').first().getByRole('listitem');
     this.videoTitle = this.main.getByRole('heading', { level: 1 });
     this.viewCount = this.main.getByText(/[\d.]+[kKmM]? views/).first();

@@ -529,8 +529,9 @@ test.describe('Footer link navigation', () => {
     riderHub: '/rider-adda/',
     caseStudies: '/case-studies/',
     email: 'mailto:info@vahan.ai',
-    privacyPolicy: /vahan\.ai\/privacy-policy\.html$/,
-    termsAndConditions: /vahan\.ai\/terms-of-use\.html$/,
+    // Relative or absolute www.vahan.ai — both are fine.
+    privacyPolicy: /^(https:\/\/www\.vahan\.ai)?\/privacy-policy\.html$/,
+    termsAndConditions: /^(https:\/\/www\.vahan\.ai)?\/terms-of-use\.html$/,
     linkedIn: /linkedin\.com\/company\/vahan/,
     youTube: /youtube\.com\/@VahanDeliveryJobs/,
   };

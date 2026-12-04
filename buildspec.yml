@@ -20,6 +20,8 @@ phases:
     commands:
       - CI=true npx playwright test --workers=4; echo $? > /tmp/pw_exit
       - node scripts/generate-report.js || true
+      # Failed-test summary for the Jenkins Slack alerts (counts <error> timeouts too).
+      - node scripts/summarize-failures.js || true
       # Tuskr upload runs here, not in Jenkins — the Jenkins agent has no Node/npx.
       # TUSKR_API_TOKEN and JENKINS_BUILD_NUMBER come from the start-build override.
       # The CLI echoes its options (token included), hence the sed redaction.

@@ -74,9 +74,11 @@ test.describe('Job detail page', () => {
 
   test('unknown or expired job slug redirects to the jobs listing', async ({ page, request }) => {
     // Changed Dec 2026: dead job URLs 301 to /jobs/ instead of rendering the 404 page.
-    const res = await request.get('/jobs/this-job-does-not-exist-qa/', { maxRedirects: 0 });
-    expect(res.status()).toBe(301);
-    expect(res.headers()['location']).toMatch(/\/jobs\/$/);
+    // Follow the whole chain: when BASE_URL is vahan.co or apex vahan.ai, the first
+    // hop only moves to www.vahan.ai (keeping the path); the job redirect comes after.
+    const res = await request.get('/jobs/this-job-does-not-exist-qa/');
+    expect(res.status()).toBe(200);
+    expect(new URL(res.url()).pathname).toBe('/jobs/');
 
     await page.goto('/jobs/this-job-does-not-exist-qa/');
     await expect(page).toHaveURL(/\/jobs\/$/);

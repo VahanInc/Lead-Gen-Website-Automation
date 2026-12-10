@@ -171,9 +171,14 @@ export class JobsPage extends BasePage {
    * Resolves when the next listings API call completes AND the grid/pager have
    * re-rendered from it. Start it *before* the triggering action.
    */
-  async waitForListings(): Promise<{ total: number; totalPages: number; page: number }> {
+  /**
+   * Waits for a listings API response, then for the pager to reflect it.
+   * Pass `matchUrl` when several requests are in flight (rapid filter changes) so
+   * a late, superseded response isn't mistaken for the final one.
+   */
+  async waitForListings(matchUrl?: RegExp): Promise<{ total: number; totalPages: number; page: number }> {
     const res = await this.page.waitForResponse(
-      r => r.url().includes('/jobs/api/listings/') && r.ok(),
+      r => r.url().includes('/jobs/api/listings/') && r.ok() && (!matchUrl || matchUrl.test(decodeURIComponent(r.url()))),
       { timeout: 15_000 },
     );
     const data = await res.json();

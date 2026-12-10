@@ -1,54 +1,63 @@
 version: 0.2
 
-# =============================================================================
-# Lead-Gen-Website-Automation — Playwright + Lighthouse test runner (CodeBuild)
-# =============================================================================
-# Why CodeBuild: Jenkins now runs on Fargate agents with NO docker daemon, so the
-# old flow (docker build the test image, then `docker run` it with volume mounts to
-# collect reports) can't execute there. Instead Jenkins zips the checkout to S3,
-# starts this project, then pulls the reports below from the S3 artifacts and does
-# junit()/archiveArtifacts()/Slack exactly as before.
-#
-# Env injected by Jenkins (--environment-variables-override):
-#   BASE_URL        site under test (was credentials('LEAD_GEN_BASE_URL'))
-#   RUN_LIGHTHOUSE  "true"/"false" — Jenkins decides (Mondays on cron, always manual)
-#
-# The repo's Playwright/Lighthouse configs write to /app/... (the old container
-# WORKDIR). CodeBuild has no /app, so we symlink /app -> the source dir; every
-# hardcoded /app/lighthouse-report* path then lands inside the collected artifacts.
-
-env:
-  variables:
-    CI: "true"
+# RUN_LIGHTHOUSE is NOT declared here on purpose: CodeBuild gives buildspec-level
+# `env.variables` precedence over `environmentVariablesOverride` passed at
+# start-build, so hardcoding it here would silently clobber whatever Jenkins
+# computes for the Monday gate (it always did, forcing RUN_LIGHTHOUSE=false
+# regardless of what start-build passed). Jenkins's override is now the only
+# source of truth; the `if` below simply treats an unset var as not-"true".
 
 phases:
   install:
     runtime-versions:
       nodejs: 20
     commands:
-      - ln -sfn "$CODEBUILD_SRC_DIR" /app          # satisfy hardcoded /app/... paths
       - npm ci
+  pre_build:
+    commands:
       - npx playwright install --with-deps chromium
   build:
     commands:
-      # Playwright — capture the exit code instead of failing the phase, so artifacts
-      # always upload and Jenkins decides pass/fail from junit.xml + the *_exit files.
-      - npx playwright test --workers=4; echo "$?" > pw_exit.txt
-      - node scripts/generate-report.js 2>/dev/null || true
-      # Lighthouse (desktop + mobile), gated by RUN_LIGHTHOUSE. Chromium comes from
-      # the playwright browser cache; same CHROME_PATH trick as the old Jenkinsfile.
+      - CI=true npx playwright test --workers=4; echo $? > /tmp/pw_exit
+      - node scripts/generate-report.js || true
+      # Failed-test summary for the Jenkins Slack alerts (counts <error> timeouts too).
+      - node scripts/summarize-failures.js || true
+      # Tuskr upload runs here, not in Jenkins — the Jenkins agent has no Node/npx.
+      # TUSKR_API_TOKEN and JENKINS_BUILD_NUMBER come from the start-build override.
+      # The CLI echoes its options (token included), hence the sed redaction.
       - |
-        if [ "${RUN_LIGHTHOUSE:-true}" = "true" ]; then
-          CHROME=$(find /root/.cache/ms-playwright -name chrome -type f 2>/dev/null | head -1)
-          CHROME_PATH="$CHROME" npx lhci autorun --config=.lighthouserc.js; echo "$?" > lh_desk_exit.txt
-          REPORT_DIR=/app/lighthouse-report REPORT_LABEL="Lighthouse Desktop" \
-            node scripts/generate-lighthouse-report.js 2>/dev/null || true
-          CHROME_PATH="$CHROME" npx lhci autorun --config=.lighthouserc.mobile.js; echo "$?" > lh_mob_exit.txt
-          REPORT_DIR=/app/lighthouse-report-mobile REPORT_LABEL="Lighthouse Mobile" PERF_MIN_SCORE=0.5 \
-            node scripts/generate-lighthouse-report.js 2>/dev/null || true
-        else
-          echo "Lighthouse skipped (RUN_LIGHTHOUSE=$RUN_LIGHTHOUSE)"
+        if [ -n "$TUSKR_API_TOKEN" ] && [ -f results.xml ]; then
+          node scripts/prepare-tuskr.js
+          npx -y tuskr \
+            --project="PWVAHAN" \
+            --test-run-name="[AUTO] Regression #${JENKINS_BUILD_NUMBER}" \
+            --api-token="$TUSKR_API_TOKEN" \
+            --file="results-tuskr.xml" \
+            --test-case-rules="rules/tuskr-rules.json" 2>&1 \
+            | sed "s/$TUSKR_API_TOKEN/****/g" || echo "Tuskr upload failed"
         fi
+      - |
+        if [ "$RUN_LIGHTHOUSE" = "true" ]; then
+          CHROME=$(find /root/.cache/ms-playwright -name chrome -type f 2>/dev/null | head -1)
+
+          CHROME_PATH=$CHROME npx lhci autorun --config=.lighthouserc.js || true
+          REPORT_DIR=lighthouse-report REPORT_LABEL="Lighthouse Desktop" node scripts/generate-lighthouse-report.js || true
+
+          CHROME_PATH=$CHROME npx lhci autorun --config=.lighthouserc.mobile.js || true
+          REPORT_DIR=lighthouse-report-mobile REPORT_LABEL="Lighthouse Mobile" PERF_MIN_SCORE=0.5 node scripts/generate-lighthouse-report.js || true
+        fi
+  post_build:
+    commands:
+      # Playwright's exit code is the source of truth for build pass/fail —
+      # report generation and Lighthouse must not mask a test failure.
+      - exit $(cat /tmp/pw_exit)
+
+reports:
+  playwright-junit:
+    files:
+      - junit.xml
+    base-directory: test-results
+    file-format: JUNITXML
 
 artifacts:
   files:
@@ -56,6 +65,6 @@ artifacts:
     - 'playwright-report/**/*'
     - 'lighthouse-report/**/*'
     - 'lighthouse-report-mobile/**/*'
-    - 'pw_exit.txt'
-    - 'lh_desk_exit.txt'
-    - 'lh_mob_exit.txt'
+  base-directory: '.'
+  name: 'lead-gen-website-tests-$CODEBUILD_BUILD_NUMBER.zip'
+  packaging: ZIP

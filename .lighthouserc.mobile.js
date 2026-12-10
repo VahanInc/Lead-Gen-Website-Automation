@@ -12,7 +12,10 @@ module.exports = {
       settings: {
         chromeFlags: '--no-sandbox --headless --disable-gpu --disable-dev-shm-usage',
         formFactor: 'mobile',
-        throttlingMethod: 'provided',
+        // 'provided' reports raw observed timings with no throttling simulation,
+        // so the score directly reflects however fast/contended the CI host is —
+        // 'simulate' normalizes via Lantern so scores stay comparable across hosts.
+        throttlingMethod: 'simulate',
         screenEmulation: {
           mobile: true,
           width: 390,
@@ -32,7 +35,7 @@ module.exports = {
     },
     upload: {
       target: 'filesystem',
-      outputDir: '/app/lighthouse-report-mobile',
+      outputDir: 'lighthouse-report-mobile',
       reportFilenamePattern: '%%PATHNAME%%-%%DATETIME%%-report.%%EXTENSION%%',
     },
   },

@@ -50,7 +50,7 @@ function parseXML(xml) {
 
 function categorise(name) {
   const n = name.toLowerCase();
-  if (/does not|empty phone|empty footer|wrong|not allow|not accept|not navigate|not submit|not proceed|non.numeric|shorter than|area alone|not enable|unregistered/.test(n))
+  if (/does not|empty phone|empty footer|wrong|not allow|not accept|not navigate|not submit|not proceed|non.numeric|shorter than|area alone|not enable|unregistered|rejects|stripped|capped|is blocked|is rejected|invalid|unknown|negative|zero matching|no match/.test(n))
     return 'negative';
   if (/rapid|zero.result|duplicate|overflow|break|broken|previous from|internal space|strips space|long translated|language switch with/.test(n))
     return 'edge';
@@ -58,10 +58,31 @@ function categorise(name) {
 }
 
 function featureLabel(suiteName) {
+  // Element-by-element UI inventories (tests/*/*UiTests.spec.ts) get their own card per page.
+  if (/UiTests\.spec/.test(suiteName)) {
+    if (suiteName.startsWith('site/')) return 'Site-wide – Header & Footer UI';
+    return `${pageLabel(suiteName)} – UI Elements`;
+  }
+  return pageLabel(suiteName);
+}
+
+function pageLabel(suiteName) {
   if (suiteName.startsWith('jobs/jobsPageTests'))         return 'Jobs Page – UI Validation';
+  if (suiteName.startsWith('jobs/jobDetailPageTests'))    return 'Job Detail Page';
   if (suiteName.startsWith('jobs/'))                      return 'Jobs Page – Interactions';
   if (suiteName.startsWith('riderHub/riderHubPageTests')) return 'RiderHub – UI Validation';
   if (suiteName.startsWith('riderHub/'))                  return 'RiderHub – Interactions';
+  if (suiteName.startsWith('site/'))                      return 'Site-wide – Smoke, Nav & Mobile';
+  if (suiteName.startsWith('home/'))                      return 'Home Page';
+  if (suiteName.startsWith('corporate/'))                 return 'Corporate Page';
+  if (suiteName.startsWith('recruitmentAgencies/'))       return 'Recruitment Agencies Page';
+  if (suiteName.startsWith('careers/careerRole'))         return 'Careers – Role Page & Application';
+  if (suiteName.startsWith('careers/'))                   return 'Careers Page';
+  if (suiteName.startsWith('newsroom/'))                  return 'Newsroom';
+  if (suiteName.startsWith('partnerStories/'))            return 'Recruitment Agency Stories';
+  if (suiteName.startsWith('caseStudies/'))               return 'Case Studies';
+  if (suiteName.startsWith('contact/'))                   return 'Contact Page';
+  if (suiteName.startsWith('blog/'))                      return 'Blog';
   return suiteName;
 }
 

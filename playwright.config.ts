@@ -10,14 +10,15 @@ export default defineConfig({
   retries: process.env.CI ? 1 : 0,
   workers: 1,
   reporter: process.env.CI
-    ? [['html', { open: 'never' }], ['junit', { outputFile: 'test-results/junit.xml' }]]
+    ? [['html', { open: 'never' }], ['junit', { outputFile: 'test-results/junit.xml' }], ['junit', { outputFile: 'results.xml' }]]
     : 'html',
   timeout: 30_000,
   expect: {
     timeout: 10_000,
   },
   use: {
-    baseURL: process.env.BASE_URL,
+    // Site moved to vahan.ai (apex 301s to www). Override with BASE_URL for other envs.
+    baseURL: process.env.BASE_URL || 'https://www.vahan.ai',
     trace: 'on-first-retry',
     screenshot: 'only-on-failure',
     // Grant geolocation permission so the browser never shows a native popup.

@@ -36,7 +36,10 @@ export class VideoLightbox {
 }
 
 // Third-party telemetry that fires POSTs on its own; never counted as a form submit.
-const TELEMETRY = /google-analytics|googletagmanager|doubleclick|clarity\.ms|facebook|hotjar|cloudflareinsights|posthog|mixpanel|segment|sentry|bat\.bing|linkedin|youtube|cdn-cgi\/rum/;
+// Background traffic that isn't a form submission. challenges.cloudflare.com is the
+// Turnstile bot check on /contact/: it POSTs its own challenge pings a few seconds
+// after load, so on a slow agent they land mid-test (seen in Jenkins).
+const TELEMETRY = /google-analytics|googletagmanager|doubleclick|clarity\.ms|facebook|hotjar|cloudflareinsights|posthog|mixpanel|segment|sentry|bat\.bing|linkedin|youtube|cdn-cgi\/rum|challenges\.cloudflare\.com/;
 
 /**
  * Safety net for form tests: aborts every non-GET request and records the ones

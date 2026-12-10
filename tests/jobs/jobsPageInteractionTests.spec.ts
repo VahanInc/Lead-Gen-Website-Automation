@@ -146,7 +146,8 @@ test.describe('Filter interactions - edge cases', () => {
     await jobsPage.openFilter(jobsPage.filterCompany);
     await jobsPage.openListbox.getByRole('option', { name: 'Zepto', exact: true }).click();
     await jobsPage.openFilter(jobsPage.filterCompany);
-    const lastResponse = jobsPage.waitForListings();
+    // Zomato/Zepto responses may land after Uber is chosen — wait for Uber's own.
+    const lastResponse = jobsPage.waitForListings(/uber/i);
     await jobsPage.openListbox.getByRole('option', { name: 'Uber', exact: true }).click();
     await lastResponse;
 

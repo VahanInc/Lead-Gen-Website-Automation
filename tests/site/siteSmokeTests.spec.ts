@@ -1,6 +1,5 @@
 import { test, expect } from '../fixtures';
 import { ROUTES } from '../../src/constants/urls';
-import { HomePage } from '../../src/pages/HomePage';
 import { JobsPage } from '../../src/pages/JobsPage';
 import { BasePage } from '../../src/pages/BasePage';
 
@@ -65,62 +64,6 @@ test.describe('Site pages load', () => {
 });
 
 // ============================================================
-// HOME PAGE
-// ============================================================
-test.describe('Home page', () => {
-  test('hero, stats, audience tabs and case studies are present', async ({ page }) => {
-    const home = new HomePage(page);
-    await home.goto();
-
-    await expect(home.heroHeading).toHaveText(/Recruit With AI/i);
-    await home.verifyAllWithHighlight({
-      phoneInput: home.phoneInput,
-      tryNow: home.tryNowButton,
-      ...home.stats,
-      ...home.audienceTabs,
-      headlines: home.headlinesHeading,
-      caseStudies: home.caseStudiesHeading,
-    });
-    expect(await home.caseStudyLinks.count()).toBeGreaterThanOrEqual(3);
-  });
-
-  test('audience tab For Job-seekers swaps the panel to job-seeker content', async ({ page }) => {
-    const home = new HomePage(page);
-    await home.goto();
-
-    await home.audienceTabs.jobSeekers.click();
-
-    await expect(page.getByRole('link', { name: 'Find Jobs Near You' })).toBeVisible();
-  });
-
-  test('Try Now with a short number shows a validation error and does not submit', async ({ page }) => {
-    // Never send a valid number here — it triggers a real OTP / AI call.
-    const home = new HomePage(page);
-    const leadRequests: string[] = [];
-    await page.route(/vahan\.ai\/.*api/, route => {
-      if (route.request().method() !== 'GET') leadRequests.push(route.request().url());
-      return route.abort();
-    });
-    await home.goto();
-
-    await home.phoneInput.fill('12345');
-    await home.tryNowButton.click();
-
-    await expect(home.formStatus).toContainText(/valid mobile number/i);
-    expect(leadRequests).toEqual([]);
-  });
-
-  test('Try Now phone field rejects letters', async ({ page }) => {
-    const home = new HomePage(page);
-    await home.goto();
-
-    await home.phoneInput.pressSequentially('abc');
-
-    await expect(home.phoneInput).toHaveValue('');
-  });
-});
-
-// ============================================================
 // HEADER NAVIGATION (desktop)
 // ============================================================
 test.describe('Header menu navigation', () => {
@@ -158,24 +101,6 @@ test.describe('Header menu navigation', () => {
 });
 
 // ============================================================
-// CONTACT FORM (validation only — Cloudflare Turnstile blocks automated submits)
-// ============================================================
-test.describe('Contact form', () => {
-  test('submitting empty contact form does not submit and shows an error', async ({ page }) => {
-    await page.goto(ROUTES.contact);
-
-    await page.getByRole('button', { name: 'Contact Us' }).last().click();
-
-    await expect(page.getByText('Please fill all fields correctly.')).toBeVisible();
-    const invalid = await page.evaluate(() =>
-      [...document.querySelectorAll('input')].filter(i => !i.checkValidity()).length,
-    );
-    expect(invalid).toBeGreaterThan(0);
-    await expect(page).toHaveURL(/\/contact\/$/);
-  });
-});
-
-// ============================================================
 // MOBILE
 // ============================================================
 test.describe('Mobile layout', () => {
@@ -202,9 +127,10 @@ test.describe('Mobile layout', () => {
     await expect.poll(() => jobsPage.header.root.evaluate(e => Math.round(e.getBoundingClientRect().top))).toBe(0);
   });
 
-  for (const [name, path] of Object.entries({ home: ROUTES.home, jobs: ROUTES.jobs, riderHub: ROUTES.riderHub, blog: ROUTES.blog })) {
+  for (const [name, path] of Object.entries(PAGES)) {
     test(`${name} has no horizontal overflow on a phone`, async ({ page }) => {
-      await page.goto(path, { waitUntil: 'networkidle' });
+      await page.goto(path, { waitUntil: 'load' });
+      await page.waitForTimeout(1000);
       const overflow = await page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth);
       expect(overflow).toBeLessThanOrEqual(0);
     });

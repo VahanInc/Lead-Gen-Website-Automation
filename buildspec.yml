@@ -24,17 +24,33 @@ phases:
       - node scripts/summarize-failures.js || true
       # Tuskr upload runs here, not in Jenkins — the Jenkins agent has no Node/npx.
       # TUSKR_API_TOKEN and JENKINS_BUILD_NUMBER come from the start-build override.
-      # The CLI echoes its options (token included), hence the sed redaction.
+      # Output goes to tuskr-upload.log (token redacted) and rides back to Jenkins
+      # in the artifact zip, since Jenkins never sees CodeBuild's own console output.
+      # The log always exists (even when skipped) because 'artifacts.files' below
+      # names it literally, and CodeBuild fails the build if a named file is missing.
+      #
+      # The exit status is captured directly from `npx tuskr`, not through the sed
+      # pipe: piping through sed meant `|| echo "Tuskr upload failed"` was checking
+      # sed's exit code (always 0), so a failed upload never actually got flagged.
       - |
         if [ -n "$TUSKR_API_TOKEN" ] && [ -f results.xml ]; then
           node scripts/prepare-tuskr.js
+          set +e
           npx -y tuskr \
             --project="PWVAHAN" \
             --test-run-name="[AUTO] Regression #${JENKINS_BUILD_NUMBER}" \
             --api-token="$TUSKR_API_TOKEN" \
             --file="results-tuskr.xml" \
-            --test-case-rules="rules/tuskr-rules.json" 2>&1 \
-            | sed "s/$TUSKR_API_TOKEN/****/g" || echo "Tuskr upload failed"
+            --test-case-rules="rules/tuskr-rules.json" > tuskr-upload.log 2>&1
+          TUSKR_EXIT=$?
+          set -e
+          sed -i "s/$TUSKR_API_TOKEN/****/g" tuskr-upload.log
+          cat tuskr-upload.log
+          if [ $TUSKR_EXIT -ne 0 ]; then
+            echo "Tuskr upload failed (exit $TUSKR_EXIT) — see tuskr-upload.log in build artifacts"
+          fi
+        else
+          echo "[Tuskr] skipped — TUSKR_API_TOKEN unset or results.xml missing." > tuskr-upload.log
         fi
       - |
         if [ "$RUN_LIGHTHOUSE" = "true" ]; then
@@ -65,6 +81,7 @@ artifacts:
     - 'playwright-report/**/*'
     - 'lighthouse-report/**/*'
     - 'lighthouse-report-mobile/**/*'
+    - 'tuskr-upload.log'
   base-directory: '.'
   name: 'lead-gen-website-tests-$CODEBUILD_BUILD_NUMBER.zip'
   packaging: ZIP
